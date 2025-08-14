@@ -1,0 +1,5 @@
+id,title,duration_min,priority,deadline,effort,location,tags
+t1,Implement feature X,120,1,,high,home,"code,deep"
+t2,Email replies,30,2,,low,any,"admin,inbox"
+t3,Write blog outline,60,2,,med,home,"content"
+t4,Grocery run,45,3,,med,outdoor,"errand"
