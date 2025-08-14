@@ -12,7 +12,7 @@ def carve_free_slots(day_start: datetime, day_end: datetime, busy: list[BusySlot
     for b in blocks:
         if b.start > cursor:
             free.append((cursor, min(b.start, day_end)))
-        cursor = max(cursor, day_end)
+        cursor = max(cursor, b.end)
     if cursor < day_end:
         free.append((cursor, day_end))
     return [(s, e) for s, e in free if (e - s).total_seconds() >= 5*60]

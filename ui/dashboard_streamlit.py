@@ -36,21 +36,73 @@ with colR:
         "start": f"{dt.date.today()} 11:00:00",
         "end": f"{dt.date.today()} 12:00:00",
         "label": "Standup"
-    }])
+    }]).reset_index(drop=True)
     edit = st.checkbox("Edit default busy slot", value=False)
     if edit:
         busy_df = st.data_editor(default_busy, num_rows="dynamic")
     else:
         busy_df = default_busy
+    busy_df = busy_df.reset_index(drop=True)
 
 go = st.button("Generate Plan")
 
+def _clean_tasks_df(raw_csv_file) -> list[dict]:
+    df = pd.read_csv(raw_csv_file, keep_default_na=False, na_filter=False).reset_index(drop=True)
+
+    # Ensure required cols exist
+    cols = ["id","title","duration_min","priority","deadline","effort","location","tags"]
+
 if go and csv:
-    tasks = pd.read_csv(csv)
-    # Cast optional cols if missing
-    for col in ["priority", "duration_min", "effort", "location", "tags"]:
-        if col not in tasks.columns: tasks[col] = tasks.get(col, None)
-    tasks = tasks.fillna("").to_dict(orient="records")
+    # tasks = pd.read_csv(csv)
+    # # Cast optional cols if missing
+    # for col in ["priority", "duration_min", "effort", "location", "tags"]:
+    #     if col not in tasks.columns: tasks[col] = tasks.get(col, None)
+    # tasks = tasks.fillna("").to_dict(orient="records")
+
+    # Better csv handling
+    df = pd.read_csv(csv, keep_default_na=False)  # keep blanks as ""
+    needed = ["id","title","duration_min","priority","deadline","effort","location","tags"]
+    for c in needed:
+        if c not in df.columns:
+            df[c] = ""
+
+    def clean_row(r):
+        # deadline: blank → None; otherwise ISO string
+        dl = (r.get("deadline") or "").strip()
+        deadline = None
+        if dl:
+            try:
+                deadline = pd.to_datetime(dl).isoformat()
+            except Exception:
+                # leave as None; planner doesn't require it
+                deadline = None
+
+        # tags: "a, b, c" -> ["a","b","c"]
+        tags = r.get("tags","")
+        if isinstance(tags, str):
+            tags = [t.strip() for t in tags.split(",") if t.strip()]
+        elif pd.isna(tags):
+            tags = []
+
+        # ints
+        duration = int(float(r.get("duration_min") or 0))
+        priority = int(float(r.get("priority") or 2))
+
+        effort = (r.get("effort") or "med").strip().lower()
+        location = (r.get("location") or "any").strip().lower()
+
+        return {
+            "id": str(r.get("id") or r.get("title")),
+            "title": str(r.get("title") or "").strip(),
+            "duration_min": duration,
+            "priority": priority,
+            "deadline": deadline,          # None or ISO string
+            "effort": effort if effort in {"low","med","high"} else "med",
+            "location": location if location in {"home","office","outdoor","any"} else "any",
+            "tags": tags
+        }
+
+    tasks = [clean_row(rec) for rec in df.to_dict(orient="records")]
 
     busy = []
     for _, r in busy_df.iterrows():
@@ -70,7 +122,20 @@ if go and csv:
             "self_report": self_report
         }
     }
-    plan = requests.post("http://localhost:8000/plan", json=payload, timeout=30).json()
+    # plan = requests.post("http://localhost:8000/plan", json=payload, timeout=30).json()
+
+    resp = requests.post("http://localhost:8000/plan", json=payload, timeout=30)
+
+    # Helpful diagnostics
+    st.caption(f"API status: {resp.status_code}")
+    ct = resp.headers.get("content-type", "")
+    if not ct.startswith("application/json"):
+        # Show the first part of the response so we can see an error stack/HTML
+        st.code(resp.text[:1200])
+        st.stop()
+
+    resp.raise_for_status()
+    plan = resp.json()
 
     st.subheader("Today's Plan")
     df = pd.DataFrame([{
