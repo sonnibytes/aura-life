@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd 
 import requests
 import datetime as dt
+import altair as alt
 
 st.set_page_config(page_title="AURA | Life Rhythm", layout="wide")
 
@@ -51,108 +52,123 @@ def _clean_tasks_df(raw_csv_file) -> list[dict]:
 
     # Ensure required cols exist
     cols = ["id","title","duration_min","priority","deadline","effort","location","tags"]
-
-if go and csv:
-    # tasks = pd.read_csv(csv)
-    # # Cast optional cols if missing
-    # for col in ["priority", "duration_min", "effort", "location", "tags"]:
-    #     if col not in tasks.columns: tasks[col] = tasks.get(col, None)
-    # tasks = tasks.fillna("").to_dict(orient="records")
-
-    # Better csv handling
-    df = pd.read_csv(csv, keep_default_na=False)  # keep blanks as ""
-    needed = ["id","title","duration_min","priority","deadline","effort","location","tags"]
-    for c in needed:
+    for c in cols:
         if c not in df.columns:
             df[c] = ""
-
-    def clean_row(r):
-        # deadline: blank → None; otherwise ISO string
-        dl = (r.get("deadline") or "").strip()
-        deadline = None
-        if dl:
-            try:
-                deadline = pd.to_datetime(dl).isoformat()
-            except Exception:
-                # leave as None; planner doesn't require it
-                deadline = None
-
-        # tags: "a, b, c" -> ["a","b","c"]
-        tags = r.get("tags","")
+    
+    out = []
+    for _, r in df.iterrows():
+        # Deadline → None or ISO
+        dl = (str(r["deadline"]).strip() if r["deadline"] != "" else "")
+        try:
+            deadline = pd.to_datetime(dl).isoformat() if dl else None
+        except Exception:
+            deadline = None
+        
+        # Tags → list[str]
+        tags = r["tags"]
         if isinstance(tags, str):
             tags = [t.strip() for t in tags.split(",") if t.strip()]
-        elif pd.isna(tags):
+        else:
             tags = []
 
-        # ints
-        duration = int(float(r.get("duration_min") or 0))
-        priority = int(float(r.get("priority") or 2))
+        # Ints
+        try:
+            duration = int(float(r["duration_min"])) if str(r["duration_min"]).strip() else 0
+        except Exception:
+            duration = 0
+        
+        try:
+            priority = int(float(r["priority"])) if str(r["priority"]).strip() else 2
+        except Exception:
+            priority = 2
+        
+        
+        effort = str(r["effort"]).strip().lower() or "med"
+        if effort not in {"low","med","high"}:effort = "med"
+        location = str(r["location"]).strip().lower() or "any"
+        if location not in {"home","office","outdoor","any"}: location = "any"
 
-        effort = (r.get("effort") or "med").strip().lower()
-        location = (r.get("location") or "any").strip().lower()
-
-        return {
-            "id": str(r.get("id") or r.get("title")),
-            "title": str(r.get("title") or "").strip(),
+        out.append({
+            "id": str(r["id"] if str(r["id"]).strip() else r["title"]),
+            "title": str(r["title"]).strip(),
             "duration_min": duration,
             "priority": priority,
-            "deadline": deadline,          # None or ISO string
-            "effort": effort if effort in {"low","med","high"} else "med",
-            "location": location if location in {"home","office","outdoor","any"} else "any",
+            "deadline": deadline,
+            "effort": effort,
+            "location": location,
             "tags": tags
-        }
-
-    tasks = [clean_row(rec) for rec in df.to_dict(orient="records")]
-
-    busy = []
-    for _, r in busy_df.iterrows():
-        busy.append({
-            "start": str(pd.to_datetime(r["start"])),
-            "end": str(pd.to_datetime(r["end"])),
-            "label": r["label"]
         })
     
-    payload = {
-        "date": str(day),
-        "tasks": tasks,
-        "busy": busy,
-        "energy": {
-            "date": str(day),
-            "chronotype": chronotype,
-            "self_report": self_report
-        }
-    }
-    # plan = requests.post("http://localhost:8000/plan", json=payload, timeout=30).json()
+    return out
 
-    resp = requests.post("http://localhost:8000/plan", json=payload, timeout=30)
 
-    # Helpful diagnostics
-    st.caption(f"API status: {resp.status_code}")
-    ct = resp.headers.get("content-type", "")
-    if not ct.startswith("application/json"):
-        # Show the first part of the response so we can see an error stack/HTML
-        st.code(resp.text[:1200])
-        st.stop()
-
-    resp.raise_for_status()
-    plan = resp.json()
-
-    st.subheader("Today's Plan")
-    df = pd.DataFrame([{
-        "start": b["start"],
-        "end": b["end"],
-        "type": b["kind"],
-        "task_id": b.get("task_id", ""),
-        "why": b["rationale"]
-    } for b in plan["blocks"]])
-    st.dataframe(df, use_container_width=True)
-
-    # Minimal timeline visualization
+if go and csv:
     try:
-        df_plot = df.copy()
-        df_plot["start"] = pd.to_datetime(df_plot["start"])
-        df_plot["end"] = pd.to_datetime(df_plot["end"])
-        df_plot["mins"] = (df_plot["end"] - df_plot["start"]).dt.total_seconds()/60
-        st.bar_chart(df_plot.set_index("start")["mins"])
+        tasks = _clean_tasks_df(csv)
+
+        busy = []
+        for _, r in busy_df.iterrows():
+            # Ensure string ISO datetimes
+            s = pd.to_datetime(r["start"])
+            e = pd.to_datetime(r["end"])
+            busy.append({
+                "start": s.isoformat(),
+                "end": e.isoformat(),
+                "label": r.get("label", "")
+            })
+        
+        payload = {
+            "date": str(day),
+            "tasks": tasks,
+            "busy": busy,
+            "energy": {
+                "date": str(day),
+                "chronotype": chronotype,
+                "self_report": self_report
+            }
+        }
+
+        resp = requests.post("http://localhost:8000/plan", json=payload, timeout=30)
+
+        # Helpful diagnostics
+        st.caption(f"API status: {resp.status_code}")
+        ct = resp.headers.get("content-type", "")
+        if not ct.startswith("application/json"):
+            # Show the first part of the response so we can see an error stack/HTML
+            st.code(resp.text[:1500])
+            st.stop()
+
+        resp.raise_for_status()
+        plan = resp.json()
+
+        st.subheader("Today's Plan")
+        df = pd.DataFrame([{
+            "start": b["start"],
+            "end": b["end"],
+            "type": b["kind"],
+            "task_id": b.get("task_id", ""),
+            "why": b["rationale"]
+        } for b in plan["blocks"]]).reset_index(drop=True)
+        
+        st.dataframe(df, use_container_width=True)
+
+        # ---- Safe timeline w Altair ----
+        if len(df):
+            df_plot = df.copy().reset_index(drop=True)
+            df_plot["start"] = pd.to_datetime(df_plot["start"])
+            df_plot["end"] = pd.to_datetime(df_plot["end"])
+            df_plot["mins"] = (df_plot["end"] - df_plot["start"]).dt.total_seconds()/60
+            df_plot["label"] = df_plot["type"] + " • " + df_plot["task_id"].astype(str)
+
+            chart = alt.Chart(df_plot).mark_bar().encode(
+                x=alt.X("start:T", title="Time"),
+                x2="end:T",
+                y=alt.Y("label:N", sort=None, title="Block"),
+                tooltip=["type", "task_id", "start", "end", "why"]
+            )
+            st.altair_chart(chart, use_container_width=True)
+        else:
+            st.info("No blocks generated for the current inputs.")
     except Exception as e:
-        st.caption(f"Timeline render note: {e}")
+        st.exception(e)
