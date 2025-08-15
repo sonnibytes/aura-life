@@ -4,22 +4,49 @@ from datetime import timedelta
 
 
 def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22):
+    # 30min grid for the day
     idx = pd.date_range(f"{day} {start_hour:02d}:00", f"{day} {end_hour:02d}:00", freq="30min")
-    hours = idx.hour + idx.minute/60
-    peak = {"lark": 10, "neutral": 14, "owl": 17}[energy_inputs.chronotype or "neutral"]
 
-    base = np.exp(-0.5*((hours-peak)/2.0)**2)
-    mult = {"low": 0.7, "med": 1.0, "high": 1.15}[energy_inputs.self_report or "med"]
+    # ----- Ensure plan NumPy array for math (to avoid mutable index issues) -----
+    hours = idx.hour.values.astype(float) + idx.minute.values.astype(float) / 60.0
+
+    peak = {"lark": 10, "neutral": 14, "owl": 17}.get(
+        getattr(energy_inputs, "chronotype", None) or "neutral", 14
+    )
+
+    base = np.exp(-0.5 * ((hours - peak) / 2.0) ** 2).astype(float)
+
+    mult = {"low": 0.7, "med": 1.0, "high": 1.15}.get(
+        getattr(energy_inputs, "self_report", None) or "med", 1.0
+    )
+
     base *= mult
 
-    # Small dip after meetings
-    for b in busy:
-        after = (idx >= b.end) & (idx <= (b.end + timedelta(hours=1)))
-        base[after] *= 0.85
+    # Work w Series so we mutate values via .loc, not index
+    s = pd.Series(base, index=idx, dtype=float)
 
-    # Normalize
-    s = (base - base.min()) / (base.max() - base.min() + 1e-9)
-    return pd.Series(s, index=idx)
+    # Small dip after meetings: reduce next 60min after each busy end
+    if busy:
+        # Accept BusySlot objects or dicts with "end"
+        for b in busy:
+            b_end = getattr(b, "end", None)
+            if b_end is None and isinstance(b, dict):
+                b_end = b.get("end", None)
+            if not b_end:
+                continue
+            b_end = pd.to_datetime(b_end)
+            mask = (s.index >= b_end) & (s.index <= (b_end + timedelta(hours=1)))
+            if mask.any():
+                s.loc[mask] = s.loc[mask] * 0.85 # Mutate values safely
+
+        # Normalize (guard tiny span)
+        span = float(s.max() - s.min())
+        if span < 1e-9:
+            s = s * 0.0
+        else:
+            s = (s - s.min() / (span + 1e-9))
+        
+        return s
 
 
 def slot_score_for_task(task, slot_start, slot_end, energy_series, weather_windows):
