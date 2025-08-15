@@ -23,7 +23,7 @@ def _hour_buckets_from_feedback(db: Session, the_date: _date | None = None):
     return mod
 
 
-def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22):
+def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22, db: Session | None = None):
     # 30min grid for the day
     idx = pd.date_range(f"{day} {start_hour:02d}:00", f"{day} {end_hour:02d}:00", freq="30min")
 
@@ -59,12 +59,23 @@ def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22):
             if mask.any():
                 s.loc[mask] = s.loc[mask] * 0.85 # Mutate values safely
 
-        # Normalize (guard tiny span)
+        # Normalize 0..1 (guard tiny span)
         span = float(s.max() - s.min())
         if span < 1e-9:
             s = s * 0.0
         else:
             s = (s - s.min() / (span + 1e-9))
+        
+        # Apply learned per-hour modifiers from feedback if any
+        if db is not None:
+            mods = _hour_buckets_from_feedback(db)
+            if mods is not None and len(mods):
+                buckets = (s.index.hour + s.index.minute/60.0)
+                deltas = pd.Series(0.0, index=s.index)
+                for bkt, m in mods.items():
+                    mask = (abs(buckets - bkt) < 1e-6)
+                    deltas.loc[mask] = float(m) * 0.2  # small influence
+                s = (s * (1.0 + deltas)).clip(0, 1)
         
         return s
 
