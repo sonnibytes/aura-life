@@ -1,19 +1,18 @@
 import numpy as np
 import pandas as pd 
 from datetime import timedelta, date as _date
-from sqlalchemy.orm import Session
+from sqlmodel import Session, select
 from .orm import Feedback
 
 
 # Adding tiny learning loop - helper that reads feedback via sqlalchemy
-def _hour_buckets_from_feedback(db: Session, the_date: _date | None = None):
-    # Fetch all feedback; can scope to recent N days if needed
-    q = db.query(Feedback.block_start, Feedback.outcome)
-    rows = q.all()
+def _hour_buckets_from_feedback(db: Session):
+    rows = db.exec(select(Feedback)).all()
     if not rows:
         return None
-    df = pd.DataFrame(rows, columns=["block_start", "outcome"])
-    df = df.dropna(subset=["block_start"])
+    df = pd.DataFrame(
+        [{"block_start": r.block_start, "outcome": r.outcome} for r in rows if r.block_start]
+    )
     if df.empty:
         return None
     df["ts"] = pd.to_datetime(df["block_start"])
@@ -59,25 +58,25 @@ def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22, db
             if mask.any():
                 s.loc[mask] = s.loc[mask] * 0.85 # Mutate values safely
 
-        # Normalize 0..1 (guard tiny span)
-        span = float(s.max() - s.min())
-        if span < 1e-9:
-            s = s * 0.0
-        else:
-            s = (s - s.min() / (span + 1e-9))
-        
-        # Apply learned per-hour modifiers from feedback if any
-        if db is not None:
-            mods = _hour_buckets_from_feedback(db)
-            if mods is not None and len(mods):
-                buckets = (s.index.hour + s.index.minute/60.0)
-                deltas = pd.Series(0.0, index=s.index)
-                for bkt, m in mods.items():
-                    mask = (abs(buckets - bkt) < 1e-6)
-                    deltas.loc[mask] = float(m) * 0.2  # small influence
-                s = (s * (1.0 + deltas)).clip(0, 1)
-        
-        return s
+    # Normalize 0..1 (guard tiny span)
+    span = float(s.max() - s.min())
+    if span < 1e-9:
+        s = s * 0.0
+    else:
+        s = (s - s.min() / (span + 1e-9))
+    
+    # Apply learned per-hour modifiers from feedback if any
+    if db is not None:
+        mods = _hour_buckets_from_feedback(db)
+        if mods is not None and len(mods):
+            buckets = (s.index.hour + s.index.minute/60.0)
+            deltas = pd.Series(0.0, index=s.index)
+            for bkt, m in mods.items():
+                mask = (abs(buckets - bkt) < 1e-6)
+                deltas.loc[mask] = float(m) * 0.2  # small influence
+            s = (s * (1.0 + deltas)).clip(0, 1)
+    
+    return s
 
 
 def slot_score_for_task(task, slot_start, slot_end, energy_series, weather_windows):
