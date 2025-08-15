@@ -24,12 +24,12 @@ def split_slot(slot, minutes):
     return (s, s + timedelta(minutes=use)), (s + timedelta(minutes=use), e)
 
 
-def plan_day(date, tasks, busy, energy_inputs, weather, workday=(9,17), min_block=30):
+def plan_day(date, tasks, busy, energy_inputs, weather, workday=(9,17), min_block=30, db=None):
     start = datetime.combine(date, time(hour=workday[0]))
     end = datetime.combine(date, time(hour=workday[1]))
     free = carve_free_slots(start, end, busy)
 
-    energy = hourly_energy_series(date, energy_inputs, busy)
+    energy = hourly_energy_series(date, energy_inputs, busy, db=db)
     # Sort tasks: high priority + earliest deadline first
     tasks_sorted = sorted(tasks, key=lambda t: (t.priority, t.deadline or datetime.max))
 
