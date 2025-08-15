@@ -37,6 +37,7 @@ class EnergyInputs(BaseModel):
 
 
 class PlanBlock(BaseModel):
+    id: Optional[int] = None
     start: datetime
     end: datetime
     kind: BlockType
@@ -45,6 +46,7 @@ class PlanBlock(BaseModel):
 
 
 class DayPlan(BaseModel):
+    plan_id: Optional[int] = None
     date: date
     blocks: List[PlanBlock]
     notes: str
