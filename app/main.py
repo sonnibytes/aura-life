@@ -38,7 +38,7 @@ def make_plan(payload: dict, db: Session = Depends(get_session)):
     weather = payload.get("weather", [])
 
     # Produce the plan in memory first
-    dp = plan_day(the_date, tasks, busy, energy, weather)
+    dp = plan_day(the_date, tasks, busy, energy, weather, db=db)
 
     # Persist Plan + Blocks
     orm_plan = Plan(date=the_date, notes=dp.notes)
