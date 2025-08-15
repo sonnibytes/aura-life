@@ -141,44 +141,49 @@ if go and csv:
 
         resp.raise_for_status()
         plan = resp.json()
-
-        st.subheader("Today's Plan")
-        plan_id = plan.get("plan_id")
-        df = pd.DataFrame([{
-            "block_id": b.get("id"),
-            "start": b["start"],
-            "end": b["end"],
-            "type": b["kind"],
-            "task_id": b.get("task_id", ""),
-            "why": b["rationale"]
-        } for b in plan["blocks"]]).reset_index(drop=True)
         
-        st.dataframe(df, use_container_width=True)
+        # Persist across reruns
+        st.session_state["plan"] = plan
 
-        # UI (per row)
-        st.subheader("Feedback")
-        for i, row in df.iterrows():
-            c1, c2, c3 = st.columns([1,1,6])
-            with c1:
-                up = st.button("👍", key=f"up{i}")
-            with c2:
-                down = st.button("👎", key=f"down{i}")
-            with c3:
-                note = st.text_input(f'Notes for block {row["block_id"] or ""}', key=f"note{i}", label_visibility="collapsed")
-            if up or down:
-                outcome = 1 if up else -1
-                fb_payload = {
-                    "date": str(day),
-                    "plan_id": plan_id,
-                    "block_id": int(row["block_id"]) if pd.notna(row["block_id"]) else None,
-                    "task_id": row["task_id"] or None,
-                    "block_type": row["type"],
-                    "block_start": row["start"],
-                    "outcome": outcome,
-                    "notes": note
-                }
-                r = requests.post("http://localhost:8000/feedback", json=fb_payload, timeout=20)
-                st.toast("Feedback saved" if r.ok else f"Feedback error: {r.text}")
+        # When rendering (both right after generate and on subsequent reruns)
+        plan = st.session_state.get("plan")
+        if plan:
+            plan_id = plan.get("plan_id")
+            df = pd.DataFrame([{
+                "block_id": b.get("id"),
+                "start": b["start"],
+                "end": b["end"],
+                "type": b["kind"],
+                "task_id": b.get("task_id", ""),
+                "why": b["rationale"]
+            } for b in plan["blocks"]]).reset_index(drop=True)
+
+            st.subheader("Today's Plan")
+            st.dataframe(df, use_container_width=True)
+
+            st.subheader("Feedback")
+            for i, row in df.iterrows():
+                c1, c2, c3 = st.columns([1,1,6])
+                with c1:
+                    up = st.button("👍", key=f"up{i}")
+                with c2:
+                    down = st.button("👎", key=f"down{i}")
+                with c3:
+                    note = st.text_input(f'Notes for block {row["block_id"] or ""}', key=f"note{i}", label_visibility="collapsed")
+                if up or down:
+                    outcome = 1 if up else -1
+                    fb_payload = {
+                        "date": str(day),
+                        "plan_id": plan_id,
+                        "block_id": int(row["block_id"]) if pd.notna(row["block_id"]) else None,
+                        "task_id": row["task_id"] or None,
+                        "block_type": row["type"],
+                        "block_start": row["start"],
+                        "outcome": outcome,
+                        "notes": note
+                    }
+                    r = requests.post("http://localhost:8000/feedback", json=fb_payload, timeout=20)
+                    st.toast("Feedback saved" if r.ok else f"Feedback error: {r.text}")
 
         # ---- Safe timeline w Altair ----
         if len(df):
