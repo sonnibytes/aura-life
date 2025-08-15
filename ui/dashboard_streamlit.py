@@ -172,3 +172,25 @@ if go and csv:
             st.info("No blocks generated for the current inputs.")
     except Exception as e:
         st.exception(e)
+
+
+# UI (per row)
+st.markdown("### Feedback")
+for i, row in df.iterrows():
+    c1, c2, c3 = st.columns([1,1,3])
+    with c1:
+        up = st.button("👍", key=f"up{i}")
+    with c2:
+        down = st.button("👎", key=f"down{i}")
+    with c3:
+        note = st.text_input("notes", key=f"note{i}", label_visibility="collapsed")
+    if up or down:
+        outcome = 1 if up else -1
+        requests.post("http://localhost:8000/feedback", json={
+            "date": str(day),
+            "task_id": row["task_id"],
+            "block_start": row["start"],
+            "block_type": row["type"],
+            "outcome": outcome,
+            "notes": note
+        })

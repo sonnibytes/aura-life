@@ -1,20 +1,20 @@
-import sqlite3, json
-from pathlib import Path
-DB = Path("aura.sqlite")
+from __future__ import annotations
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, DeclarativeBase, scoped_session
 
-def conn():
-    c = sqlite3.connect(DB)
-    c.execute("""CREATE TABLE IF NOT EXISTS feedback(
-        id INTEGER PRIMARY KEY,
-        date TEXT, task_id TEXT, block_start TEXT, block_type TEXT,
-        outcome INTEGER, notes TEXT
-    )""")
-    return c
+DB_URL = "sqlite:///./aura.sqlite"
+engine = create_engine(DB_URL, connect_args={"check_same_thread": False}, future=True)
+
+class Base(DeclarativeBase):
+    pass
 
 
-def insert_feedback(rec: dict):
-    c = conn()
-    c.execute("INSERT INTO feedback(date,task_id,block_start,block_type,outcome,notes) VALUES (?,?,?,?,?,?)",
-              (rec["date"], rec["task_id"], rec["block_start"], rec["block_type"], rec["outcome"], rec.get("notes","")))
-    c.commit()
-    c.close()
+SessionLocal = scoped_session(sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True))
+
+def get_session():
+    # FastAPI dependency
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
