@@ -1,6 +1,26 @@
 import numpy as np
 import pandas as pd 
-from datetime import timedelta
+from datetime import timedelta, date as _date
+from sqlalchemy.orm import Session
+from .orm import Feedback
+
+
+# Adding tiny learning loop - helper that reads feedback via sqlalchemy
+def _hour_buckets_from_feedback(db: Session, the_date: _date | None = None):
+    # Fetch all feedback; can scope to recent N days if needed
+    q = db.query(Feedback.block_start, Feedback.outcome)
+    rows = q.all()
+    if not rows:
+        return None
+    df = pd.DataFrame(rows, columns=["block_start", "outcome"])
+    df = df.dropna(subset=["block_start"])
+    if df.empty:
+        return None
+    df["ts"] = pd.to_datetime(df["block_start"])
+    df["hour"] = df["ts"].dt.hour + df["ts"].dt.minute/60.0
+    df["bucket"] = (df["hour"] * 2).round() / 2.0  # 30min buckets
+    mod = df.groupby("bucket")["outcome"].mean().clip(-0.3, 0.3)  # cap
+    return mod
 
 
 def hourly_energy_series(day, energy_inputs, busy, start_hour=6, end_hour=22):
