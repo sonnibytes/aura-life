@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from datetime import date
 from .models import DayPlan, Task, BusySlot, EnergyInputs
 from .planners import plan_day
+from .db import insert_feedback
 from fastapi.responses import JSONResponse
 
 
@@ -28,6 +29,14 @@ def make_plan(payload: dict):
     energy = EnergyInputs(**payload.get("energy", {"date": str(the_date)}))
     weather = payload.get("weather", [])
     return plan_day(the_date, tasks, busy, energy, weather)
+
+
+@app.post("/feedback")
+def add_feedback(payload: dict):
+    # payload: {date, task_id, bloack_start, block_type, outcome: -1|0|1, notes?}
+    insert_feedback(payload)
+    return {"ok": True}
+
 
 # DEBUG: Return JSON on unexpected errors instead of HTML
 @app.exception_handler(Exception)
