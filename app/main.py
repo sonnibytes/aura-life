@@ -1,11 +1,13 @@
 from fastapi import FastAPI, Depends
-from sqlalchemy.orm import Session
 from datetime import date
+from sqlmodel import select
+from sqlalchemy.exc import SQLAlchemyError
+
 from .models import DayPlan, Task, BusySlot, EnergyInputs, PlanBlock as PydBlock
 from .planners import plan_day
-from .db import Base, engine, get_session
+from .db import create_db_and_tables, get_session
 from .orm import Plan, PlanBlock, Feedback
-from fastapi.responses import JSONResponse
+from sqlmodel import Session
 
 
 app = FastAPI(title="AURA Life Rhythm API")
@@ -14,7 +16,7 @@ app = FastAPI(title="AURA Life Rhythm API")
 # Create tables on startup
 @app.on_event("startup")
 def on_startup():
-    Base.metadata.create_all(bind=engine)
+    create_db_and_tables()
 
 
 def coerce_task(t: dict) -> Task:
@@ -37,18 +39,17 @@ def make_plan(payload: dict, db: Session = Depends(get_session)):
     energy = EnergyInputs(**payload.get("energy", {"date": str(the_date)}))
     weather = payload.get("weather", [])
 
-    # Produce the plan in memory first
+    # Compute plan (pass db so energy can learn from feedback)
     dp = plan_day(the_date, tasks, busy, energy, weather, db=db)
 
-    # Persist Plan + Blocks
+    # Persist w SQLModel
     orm_plan = Plan(date=the_date, notes=dp.notes)
     db.add(orm_plan)
     # Get plan ID
     db.flush()
 
-    orm_blocks = []
     for b in dp.blocks:
-        orm_blocks.append(PlanBlock(
+        db.add(PlanBlock(
             plan_id=orm_plan.id,
             start=b.start,
             end=b.end,
@@ -56,12 +57,12 @@ def make_plan(payload: dict, db: Session = Depends(get_session)):
             task_id=b.task_id,
             rationale=b.rationale
         ))
-    db.add_all(orm_blocks)
     db.commit()
     db.refresh(orm_plan)
 
-    # Rehydrate ids into response
+    # Build response w IDs
     out_blocks: list[PydBlock] = []
+    # Relationship is populated after refresh
     for ob in orm_plan.blocks:
         out_blocks.append(PydBlock(
             id=ob.id,
@@ -89,6 +90,7 @@ def add_feedback(payload: dict, db: Session = Depends(get_session)):
         "notes": "felt great"
     }
     """
+    # Minimal validation/coer
     fb = Feedback(
         date=date.fromisoformat(payload["date"]),
         plan_id=payload.get("plan_id"),
