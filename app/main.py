@@ -107,7 +107,7 @@ def add_feedback(payload: dict, db: Session = Depends(get_session)):
     return {"ok": True}
 
 
-# DEBUG: Return JSON on unexpected errors instead of HTML
-@app.exception_handler(Exception)
-async def catch_all(request, exc):
-    return JSONResponse(status_code=500, content={"error": str(exc)})
+# # DEBUG: Return JSON on unexpected errors instead of HTML
+# @app.exception_handler(Exception)
+# async def catch_all(request, exc):
+#     return JSONResponse(status_code=500, content={"error": str(exc)})

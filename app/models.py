@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from datetime import datetime, date
+from datetime import datetime, date as _date
 from typing import Optional, List, Literal
 
 BlockType = Literal["deep_work", "light_work", "errand", "exercise", "break", "buffer"]
@@ -30,7 +30,7 @@ class WeatherWindow(BaseModel):
 
 
 class EnergyInputs(BaseModel):
-    date: date
+    date: _date
     sleep_hours: Optional[float] = None
     self_report: Optional[Literal["low","med","high"]] = "med"
     chronotype: Optional[Literal["lark", "neutral", "owl"]] = "neutral"
@@ -47,6 +47,6 @@ class PlanBlock(BaseModel):
 
 class DayPlan(BaseModel):
     plan_id: Optional[int] = None
-    date: date
+    date: _date
     blocks: List[PlanBlock]
     notes: str
